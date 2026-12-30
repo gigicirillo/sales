@@ -7,7 +7,55 @@ function conversion(part,total){return total?part/total*100:0}function visible()
 function renderKpis(rows){const a=aggregate(rows),v=visible(),defs=[];if(v.has('operator'))defs.push(['Ore lavorate',a.workedHours.toFixed(2),'ore totali']);if(v.has('messages'))defs.push(['Messaggi',a.messagesSent,'inviati'],['Mess. compleanno',a.birthdayMessagesSent,'inviati']);if(v.has('calls'))defs.push(['Telefonate',a.callsMade,'totali'],['Appuntamenti',a.appointmentsFromCalls,`${conversion(a.appointmentsFromCalls,a.callsAnswered).toFixed(1)}% su risposte`],['Tour',a.toursDone,'effettuati']);if(v.has('other'))defs.push(['Pass/Voucher attivati',a.passesVouchersActivated,'totali'],['Pass/Voucher consegnati',a.passesVouchersDelivered,'totali']);if(v.has('quotes'))defs.push(['Preventivi',a.quotesTotal,'totali']);if(v.has('sales'))defs.push(['Fatturato',euro(a.revenue),'totale'],['Incassato Futura',euro(a.futuraAmount),'totale']);if(v.has('payments'))defs.push(['Totale incassato',euro(a.totalCollected),'registrato']);if(v.has('subscriptions'))defs.push(['Abbonamenti venduti',a.soldSubscriptionsTotal,'totali']);els.kpis.innerHTML=defs.map(([l,val,s])=>`<div class="kpi"><span>${l}</span><strong>${val}</strong><small>${s}</small></div>`).join('')}
 function setupCanvas(canvas){const dpr=window.devicePixelRatio||1,rect=canvas.getBoundingClientRect();const cssW=Math.max(rect.width,500),cssH=Math.max(rect.height,250);canvas.width=Math.round(cssW*dpr);canvas.height=Math.round(cssH*dpr);const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);return{ctx,w:cssW,h:cssH}}
 function drawEmpty(canvas,msg='Nessun dato'){const{ctx,w,h}=setupCanvas(canvas);ctx.clearRect(0,0,w,h);ctx.fillStyle='#9ca3af';ctx.font='14px Arial';ctx.textAlign='center';ctx.fillText(msg,w/2,h/2)}
-function barChart(canvas,items,formatter=v=>String(Math.round(v)),maxOverride=null){const clean=items.filter(i=>i[1]!=null);if(!clean.length||clean.every(i=>!n(i[1])))return drawEmpty(canvas);const{ctx,w,h}=setupCanvas(canvas);ctx.clearRect(0,0,w,h);const pad={l:48,r:16,t:16,b:50},cw=w-pad.l-pad.r,ch=h-pad.t-pad.b,max=maxOverride||Math.max(...clean.map(i=>n(i[1])),1);ctx.strokeStyle='#e5e7eb';for(let i=0;i<4;i++){const y=pad.t+ch*i/3;ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(w-pad.r,y);ctx.stroke()}const slot=cw/clean.length,bw=Math.min(64,slot*.56);clean.forEach((it,i)=>{const val=n(it[1]),bh=ch*Math.min(val,max)/max,x=pad.l+i*slot+(slot-bw)/2,y=pad.t+ch-bh;ctx.fillStyle=['#6d28d9','#0891b2','#059669','#ea580c','#dc2626','#2563eb','#9333ea'][i%7];ctx.fillRect(x,y,bw,bh);ctx.fillStyle='#111827';ctx.font='700 11px Arial';ctx.textAlign='center';ctx.fillText(formatter(val),x+bw/2,Math.max(12,y-5));ctx.fillStyle='#6b7280';ctx.font='10px Arial';ctx.fillText(it[0],x+bw/2,pad.t+ch+18)});ctx.textAlign='left'}
+function wrapChartLabel(ctx,label,maxWidth){
+  const words=String(label??'').trim().split(/\s+/).filter(Boolean),lines=[];
+  let line='';
+  for(const word of words){
+    const candidate=line?line+' '+word:word;
+    if(ctx.measureText(candidate).width<=maxWidth){line=candidate;continue}
+    if(line){lines.push(line);line=''}
+    // Split only words which cannot fit in a single column.
+    for(const char of word){
+      if(line&&ctx.measureText(line+char).width>maxWidth){lines.push(line);line=''}
+      line+=char;
+    }
+  }
+  if(line)lines.push(line);
+  return lines.length?lines:[''];
+}
+function barChart(canvas,items,formatter=v=>String(Math.round(v)),maxOverride=null){
+  const clean=items.filter(i=>i[1]!=null);
+  if(!clean.length||clean.every(i=>!n(i[1])))return drawEmpty(canvas);
+  const{ctx,w,h}=setupCanvas(canvas);
+  ctx.clearRect(0,0,w,h);
+  const pad={l:16,r:16,t:16,b:50},cw=w-pad.l-pad.r,slot=cw/clean.length;
+  const labelWidth=Math.max(1,slot-6),lineHeight=13;
+  ctx.font='11px Arial';
+  const labels=clean.map(i=>wrapChartLabel(ctx,i[0],labelWidth));
+  // Keep the plotting area visible even for unexpectedly long historical descriptions.
+  const limit=Math.max(1,Math.floor((h-pad.t-80-24)/lineHeight));
+  for(const lines of labels){
+    if(lines.length<=limit)continue;
+    lines.length=limit;
+    let last=lines[limit-1];
+    while(last&&ctx.measureText(last+'…').width>labelWidth)last=last.slice(0,-1);
+    lines[limit-1]=last+'…';
+  }
+  pad.b=Math.max(50,22+Math.max(...labels.map(lines=>lines.length))*lineHeight);
+  const ch=h-pad.t-pad.b,max=maxOverride||Math.max(...clean.map(i=>n(i[1])),1),bw=Math.min(64,slot*.56);
+  ctx.strokeStyle='#e5e7eb';
+  for(let i=0;i<4;i++){const y=pad.t+ch*i/3;ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(w-pad.r,y);ctx.stroke()}
+  clean.forEach((it,i)=>{
+    const val=n(it[1]),bh=ch*Math.min(val,max)/max,x=pad.l+i*slot+(slot-bw)/2,y=pad.t+ch-bh;
+    ctx.fillStyle=['#6d28d9','#0891b2','#059669','#ea580c','#dc2626','#2563eb','#9333ea'][i%7];
+    ctx.fillRect(x,y,bw,bh);
+    ctx.fillStyle='#111827';ctx.font='700 11px Arial';ctx.textAlign='center';
+    ctx.fillText(formatter(val),x+bw/2,Math.max(12,y-5));
+    ctx.fillStyle='#6b7280';ctx.font='11px Arial';
+    labels[i].forEach((line,j)=>ctx.fillText(line,x+bw/2,pad.t+ch+16+j*lineHeight,labelWidth));
+  });
+  ctx.textAlign='left';
+}
 function countSources(rows){const map={};for(const r of rows)for(const item of(Array.isArray(r.soldSubscriptions)?r.soldSubscriptions:[])){const key=(item.customerSource||'Non indicata').trim()||'Non indicata';map[key]=(map[key]||0)+1}return Object.entries(map).sort((a,b)=>b[1]-a[1]).slice(0,8)}
 function escapeHtml(s){return String(s).replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
 function renderDetails(rows){const v=visible(),birthday=[];for(const r of rows)(Array.isArray(r.birthdayOutcomes)?r.birthdayOutcomes:[]).forEach((outcome,i)=>birthday.push({date:r.date,seller:r.seller,n:i+1,outcome:outcome||'—'}));els.birthdayDetails.innerHTML=v.has('messages')?(birthday.length?birthday.map(x=>`<div class="detail-row"><span>${formatDate(x.date)} · ${x.seller} · Mes. ${x.n}</span><strong>${escapeHtml(x.outcome)}</strong></div>`).join(''):'<p class="empty-detail">Nessun esito nel periodo.</p>'):'';document.getElementById('birthdayDetailCard').hidden=!v.has('messages');const subs=[];for(const r of rows)(Array.isArray(r.soldSubscriptions)?r.soldSubscriptions:[]).forEach(s=>subs.push({date:r.date,seller:r.seller,...s}));els.subscriptionDetails.innerHTML=v.has('subscriptions')?(subs.length?subs.map(x=>`<div class="detail-row"><span>${formatDate(x.date)} · ${x.seller}</span><strong>${escapeHtml(x.subscriptionType||'—')} · ${escapeHtml(x.customerType||'—')} · ${escapeHtml(x.customerSource||'—')}</strong></div>`).join(''):'<p class="empty-detail">Nessun abbonamento dettagliato nel periodo.</p>'):'';document.getElementById('subscriptionsDetailCard').hidden=!v.has('subscriptions')}
